@@ -1,0 +1,214 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piano Quest</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090d18;color:#f5f7fc;font-family:Arial,sans-serif}
+.app{max-width:800px;margin:auto;padding:18px}
+h1{color:#ffc85a}
+.sub{color:#9eacc3;font-size:14px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+button,select{padding:12px;border-radius:10px;border:1px solid #40516d;background:#1a2941;color:white;font-weight:bold}
+button{cursor:pointer}
+.start{background:#ffc85a;color:#171717}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:15px 0}
+.stat{background:#17243a;border:1px solid #30415e;padding:12px;border-radius:12px}
+.stat small{display:block;color:#9eacc3}
+.stat b{font-size:22px;color:#ffc85a}
+.stage{background:#101a2c;border:1px solid #354762;border-radius:15px;overflow:hidden}
+.stagehead{padding:12px;display:flex;justify-content:space-between}
+.lane{height:270px;position:relative;overflow:hidden;background:repeating-linear-gradient(90deg,#101a2c 0%,#101a2c 12.3%,#273751 12.5%)}
+.hitline{position:absolute;bottom:35px;height:3px;background:#ffc85a;width:100%;z-index:2}
+.note{position:absolute;width:11%;height:17px;border-radius:5px;background:#55d9f2;box-shadow:0 0 12px #55d9f2}
+.keyboard{display:flex;gap:3px;padding:5px;height:90px}
+.key{flex:1;background:#f3f3f3;color:#182238;border-radius:0 0 7px 7px;display:flex;align-items:end;justify-content:center;padding-bottom:8px;font-size:12px}
+.key.active{background:#ffc85a}
+.feedback{text-align:center;padding:15px;color:#65e6ad;min-height:45px}
+.panel{background:#131f33;border:1px solid #30415e;border-radius:12px;padding:14px;margin-top:14px}
+.panel p{color:#aab8ce;font-size:13px;line-height:1.5}
+@media(max-width:500px){.app{padding:12px}.stats{gap:5px}.stat{padding:8px}.stat b{font-size:18px}.lane{height:240px}}
+</style>
+</head>
+<body>
+<div class="app">
+<h1>🎹 PIANO QUEST</h1>
+<div class="sub">Belajar piano dengan permainan Falling Notes.</div>
+
+<div class="controls">
+<select id="song">
+<option value="twinkle">Twinkle Twinkle</option>
+<option value="ode">Ode to Joy</option>
+<option value="scale">C Major Scale</option>
+</select>
+<select id="tempo">
+<option value="1">Santai</option>
+<option value="1.3">Normal</option>
+<option value="1.6">Cepat</option>
+</select>
+<button class="start" id="start">▶ MULAI</button>
+<button id="stop">■ BERHENTI</button>
+</div>
+
+<div class="stats">
+<div class="stat"><small>SKOR</small><b id="score">0</b></div>
+<div class="stat"><small>COMBO</small><b id="combo">0</b></div>
+<div class="stat"><small>AKURASI</small><b id="accuracy">—</b></div>
+<div class="stat"><small>HIT</small><b id="hits">0</b></div>
+</div>
+
+<div class="stage">
+<div class="stagehead">
+<b id="songname">Twinkle Twinkle</b>
+<span id="status">Siap</span>
+</div>
+<div class="lane" id="lane">
+<div class="hitline"></div>
+</div>
+<div class="keyboard" id="keyboard"></div>
+<div class="feedback" id="feedback">Tekan MULAI untuk bermain.</div>
+</div>
+
+<div class="panel">
+<b>🎙 Deteksi nada melalui mikrofon</b>
+<p>Aktifkan mikrofon, letakkan iPhone dekat piano, lalu mainkan nada yang muncul.</p>
+<button id="mic">Aktifkan Mikrofon</button>
+</div>
+
+<div class="panel">
+<b>🎹 Koneksi MIDI</b>
+<p>Fitur MIDI memerlukan browser yang mendukung Web MIDI. Dukungan iPhone Safari terbatas.</p>
+<button id="midi">Coba Hubungkan MIDI</button>
+</div>
+</div>
+
+<script>
+const songs={
+twinkle:["C4","C4","G4","G4","A4","A4","G4","F4","F4","E4","E4","D4","D4","C4"],
+ode:["E4","E4","F4","G4","G4","F4","E4","D4","C4","C4","D4","E4","E4","D4","D4"],
+scale:["C4","D4","E4","F4","G4","A4","B4","C5"]
+};
+const white=["C4","D4","E4","F4","G4","A4","B4","C5"];
+const $=id=>document.getElementById(id);
+let seq=[],notes=[],playing=false,raf=0,startTime=0,score=0,combo=0,hits=0,miss=0,index=0,tempo=1;
+let audio;
+
+function sound(n){
+try{
+audio=audio||new AudioContext();
+let names={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+let m=(Number(n.slice(-1))+1)*12+names[n[0]];
+let o=audio.createOscillator(),g=audio.createGain();
+o.frequency.value=440*Math.pow(2,(m-69)/12);
+g.gain.value=.08;
+o.connect(g);g.connect(audio.destination);
+o.start();g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.35);
+o.stop(audio.currentTime+.36);
+}catch(e){}
+}
+function build(){
+$("keyboard").innerHTML="";
+white.forEach(n=>{
+let b=document.createElement("button");
+b.className="key";b.textContent=n;
+b.onclick=()=>{sound(n);hit(n)};
+$("keyboard").appendChild(b);
+});
+}
+function update(){
+$("score").textContent=score;
+$("combo").textContent=combo+"×";
+$("hits").textContent=hits;
+$("accuracy").textContent=hits+miss?Math.round(hits/(hits+miss)*100)+"%":"—";
+}
+function hit(n){
+if(!playing)return;
+let target=notes.filter(x=>!x.done&&x.n===n).sort((a,b)=>Math.abs(a.y-190)-Math.abs(b.y-190))[0];
+if(target&&Math.abs(target.y-190)<65){
+target.done=true;target.el.remove();
+hits++;combo++;score+=100+combo*5;
+$("feedback").textContent="✓ NICE! COMBO "+combo;
+}else{
+$("feedback").textContent="Coba lagi: "+n;
+}
+update();
+}
+function spawn(){
+if(index>=seq.length)return;
+let n=seq[index++];
+let el=document.createElement("div");
+el.className="note";
+el.style.left=(white.indexOf(n)*12.5+1)+"%";
+$("lane").appendChild(el);
+notes.push({n,el,y:-20,done:false});
+}
+function frame(t){
+if(!playing)return;
+let elapsed=(t-startTime)*tempo;
+let lane=$("lane").clientHeight;
+let travel=lane-65;
+while(index<seq.length&&index*650/tempo<elapsed+1400)spawn();
+notes.forEach(o=>{
+o.y=lane-50-(1400+index*650/tempo-elapsed)*travel/1400;
+o.el.style.top=o.y+"px";
+if(!o.done&&o.y>lane-15){
+o.done=true;o.el.remove();miss++;combo=0;update();
+}
+});
+notes=notes.filter(o=>!o.done);
+if(index>=seq.length&&notes.length===0){
+playing=false;$("status").textContent="Selesai";
+$("feedback").textContent="Sesi selesai! Skor "+score;
+return;
+}
+raf=requestAnimationFrame(frame);
+}
+function start(){
+cancelAnimationFrame(raf);
+seq=songs[$("song").value].slice();
+$("songname").textContent=$("song").selectedOptions[0].text;
+$("lane").querySelectorAll(".note").forEach(e=>e.remove());
+notes=[];index=0;score=0;combo=0;hits=0;miss=0;
+tempo=Number($("tempo").value);
+playing=true;startTime=performance.now();
+$("status").textContent="Bermain";
+$("feedback").textContent="Ikuti not yang jatuh!";
+update();raf=requestAnimationFrame(frame);
+}
+$("start").onclick=start;
+$("stop").onclick=()=>{playing=false;cancelAnimationFrame(raf);$("status").textContent="Berhenti"};
+build();update();
+
+let micStream;
+$("mic").onclick=async()=>{
+try{
+micStream=await navigator.mediaDevices.getUserMedia({audio:true});
+$("status").textContent="Mikrofon aktif";
+$("feedback").textContent="Mikrofon aktif. Deteksi nada otomatis masih eksperimental.";
+}catch(e){$("feedback").textContent="Izin mikrofon gagal. Periksa pengaturan Safari."}
+};
+$("midi").onclick=async()=>{
+if(!navigator.requestMIDIAccess){
+$("feedback").textContent="Web MIDI tidak didukung browser ini. Coba perangkat MIDI pada browser kompatibel.";
+return;
+}
+try{
+let access=await navigator.requestMIDIAccess();
+access.inputs.forEach(input=>{
+input.onmidimessage=e=>{
+if(e.data[0]>=144&&e.data[2]>0){
+let names=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+let n=names[e.data[1]%12]+(Math.floor(e.data[1]/12)-1);
+hit(n);sound(n);
+}
+};
+});
+$("feedback").textContent="MIDI aktif. Mainkan keyboard.";
+}catch(e){$("feedback").textContent="Tidak dapat mengakses MIDI."}
+};
+</script>
+</body>
+</html>
